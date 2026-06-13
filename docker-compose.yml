@@ -1,0 +1,80 @@
+version: '3.1'
+
+services:
+  api-gateway:
+    build: ./apigateway
+    container_name: api-gateway
+    ports:
+      - "4004:4004"
+      
+  kafka:
+    image: confluentinc/cp-kafka:latest
+    container_name: kafka
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    restart: always
+
+  patient-service-db:
+    image: bitnami/postgresql:latest
+    ports:
+      - '5432:5432'
+    volumes:
+      - 'postgresql_data:/bitnami/postgresql'
+    environment:
+      # Required environment variables for initial setup
+      - POSTGRESQL_USERNAME=admin_user
+      - POSTGRESQL_PASSWORD=password
+      - POSTGRESQL_DATABASE=db
+      # Set a password for the 'postgres' superuser
+      - POSTGRESQL_POSTGRES_PASSWORD=adminpassword
+      # Allow empty passwords for development (change for production)
+      # - ALLOW_EMPTY_PASSWORD=yes
+    restart: always
+
+  patient-service:
+    build: ./patientservice
+    container_name: patient-service
+
+    depends_on:
+      - patient-service-db
+      - kafka
+
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://patient-service-db:5432/db"
+      SPRING_DATASOURCE_USERNAME: "admin_user"
+      SPRING_DATASOURCE_PASSWORD: "password"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+  billing-service:
+    build: ./billingservice
+    container_name: billing-service
+    ports:
+      - "4001:4001"
+      - "9001:9001"
+
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+  analytics-service:
+    build: ./analyticsservice
+    container_name: analytics-service
+    ports:
+      - "4002:4002"
+
+volumes:
+  postgresql_data:
+    driver: local
+  kafka_data:
+    driver: local
